@@ -800,6 +800,12 @@ static void ax88772_mac_link_up(struct phylink_config *config,
 		m |= AX_MEDIUM_RFC;
 
 	asix_write_medium_mode(dev, m, 0);
+
+	/*
+	 * phylink only sets the carrier. Without this, usbnet does not submit
+	 * its receive URBs until the first packet is sent.
+	 */
+	usbnet_link_change(dev, true, false);
 }
 
 static const struct phylink_mac_ops ax88772_phylink_mac_ops = {
