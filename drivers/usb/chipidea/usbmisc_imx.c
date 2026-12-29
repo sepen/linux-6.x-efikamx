@@ -40,6 +40,10 @@
 #define MX27_H2_PM_BIT			BIT(16)
 #define MX27_OTG_PM_BIT			BIT(24)
 
+#define MX51_USB_CTRL_OFFSET		0x00
+#define MX51_USB_CTRL_H1_PM		BIT(8)
+#define MX51_USB_CTRL_1_UH1_EXT_CLK_EN	BIT(25)
+
 #define MX53_USB_OTG_PHY_CTRL_0_OFFSET	0x08
 #define MX53_USB_OTG_PHY_CTRL_1_OFFSET	0x0c
 #define MX53_USB_CTRL_1_OFFSET	        0x10
@@ -301,6 +305,16 @@ static int usbmisc_imx53_init(struct imx_usbmisc_data *data)
 		}
 		break;
 	case 1:
+		if (data->ulpi && !is_imx53_usbmisc(data)) {
+			/* the ULPI clock comes from the PHY */
+			reg = usbmisc->base + MX53_USB_CTRL_1_OFFSET;
+			val = readl(reg) | MX51_USB_CTRL_1_UH1_EXT_CLK_EN;
+			writel(val, reg);
+			/* the PHY, not a pin of the SoC, controls VBUS */
+			reg = usbmisc->base + MX51_USB_CTRL_OFFSET;
+			val = readl(reg) | MX51_USB_CTRL_H1_PM;
+			writel(val, reg);
+		}
 		if (data->disable_oc) {
 			reg = usbmisc->base + MX53_USB_OTG_PHY_CTRL_0_OFFSET;
 			val = readl(reg) | MX53_BM_OVER_CUR_DIS_H1;

@@ -9,9 +9,12 @@
 
 #include <linux/kernel.h>
 #include <linux/io.h>
+#include <linux/of.h>
 #include <linux/usb.h>
 #include <linux/usb/hcd.h>
 #include <linux/usb/chipidea.h>
+#include <linux/ulpi/driver.h>
+#include <linux/ulpi/regs.h>
 #include <linux/regulator/consumer.h>
 #include <linux/pinctrl/consumer.h>
 
@@ -33,6 +36,20 @@ struct ci_hdrc_dma_aligned_buffer {
 	void *original_buffer;
 	u8 data[];
 };
+
+/*
+ * On the Genesi Efika MX the ULPI transceiver switches VBUS, and because of a
+ * hardware bug the port sees no devices unless CHRGVBUS is set too. The
+ * controller clears that bit when it powers the port, so this comes after it.
+ */
+static int ehci_ci_efikamx_vbus(struct ci_hdrc *ci, bool enable)
+{
+	u8 reg = enable ? ULPI_SET(ULPI_OTG_CTRL) : ULPI_CLR(ULPI_OTG_CTRL);
+
+	return ulpi_write(ci->ulpi, reg,
+			  ULPI_OTG_CTRL_DRVVBUS | ULPI_OTG_CTRL_DRVVBUS_EXT |
+			  ULPI_OTG_CTRL_EXTVBUSIND | ULPI_OTG_CTRL_CHRGVBUS);
+}
 
 static int ehci_ci_portpower(struct usb_hcd *hcd, int portnum, bool enable)
 {
@@ -67,6 +84,13 @@ static int ehci_ci_portpower(struct usb_hcd *hcd, int portnum, bool enable)
 			usb_phy_vbus_on(ci->usb_phy);
 		else
 			usb_phy_vbus_off(ci->usb_phy);
+	}
+
+	if (ci->platdata->phy_mode == USBPHY_INTERFACE_MODE_ULPI &&
+	    of_machine_is_compatible("genesi,imx51-efikamx")) {
+		ret = ehci_ci_efikamx_vbus(ci, enable);
+		if (ret)
+			dev_err(dev, "Failed to switch VBUS, ret=%d\n", ret);
 	}
 
 	if (enable && (ci->platdata->phy_mode == USBPHY_INTERFACE_MODE_HSIC)) {
