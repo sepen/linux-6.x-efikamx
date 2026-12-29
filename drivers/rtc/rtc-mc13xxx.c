@@ -27,19 +27,29 @@ struct mc13xxx_rtc {
 	struct rtc_device *rtc;
 	struct mc13xxx *mc13xxx;
 	int valid;
+	bool alarm_irq_enabled;
 };
 
-static int mc13xxx_rtc_irq_enable_unlocked(struct device *dev,
-		unsigned int enabled, int irq)
+static int mc13xxx_rtc_alarm_irq_enable_unlocked(struct device *dev,
+						 bool enabled)
 {
 	struct mc13xxx_rtc *priv = dev_get_drvdata(dev);
 	int (*func)(struct mc13xxx *mc13xxx, int irq);
+	int ret;
 
 	if (!priv->valid)
 		return -ENODATA;
 
+	/* the enables of an interrupt are counted, so do not repeat them */
+	if (priv->alarm_irq_enabled == enabled)
+		return 0;
+
 	func = enabled ? mc13xxx_irq_unmask : mc13xxx_irq_mask;
-	return func(priv->mc13xxx, irq);
+	ret = func(priv->mc13xxx, MC13XXX_IRQ_TODA);
+	if (!ret)
+		priv->alarm_irq_enabled = enabled;
+
+	return ret;
 }
 
 static int mc13xxx_rtc_alarm_irq_enable(struct device *dev,
@@ -50,7 +60,7 @@ static int mc13xxx_rtc_alarm_irq_enable(struct device *dev,
 
 	mc13xxx_lock(priv->mc13xxx);
 
-	ret = mc13xxx_rtc_irq_enable_unlocked(dev, enabled, MC13XXX_IRQ_TODA);
+	ret = mc13xxx_rtc_alarm_irq_enable_unlocked(dev, enabled);
 
 	mc13xxx_unlock(priv->mc13xxx);
 
@@ -217,8 +227,7 @@ static int mc13xxx_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *alarm)
 	dev_dbg(dev, "%s: %s %lld\n", __func__, alarm->enabled ? "on" : "off",
 			(long long)s1970);
 
-	ret = mc13xxx_rtc_irq_enable_unlocked(dev, alarm->enabled,
-			MC13XXX_IRQ_TODA);
+	ret = mc13xxx_rtc_alarm_irq_enable_unlocked(dev, alarm->enabled);
 	if (unlikely(ret))
 		goto out;
 
@@ -304,6 +313,9 @@ static int __init mc13xxx_rtc_probe(struct platform_device *pdev)
 			mc13xxx_rtc_alarm_handler, DRIVER_NAME, priv);
 	if (ret)
 		goto err_irq_request;
+
+	/* the request enabled it, and there is no alarm yet */
+	mc13xxx_irq_mask(mc13xxx, MC13XXX_IRQ_TODA);
 
 	mc13xxx_unlock(mc13xxx);
 
