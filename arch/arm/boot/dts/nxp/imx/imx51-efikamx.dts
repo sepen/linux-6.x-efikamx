@@ -17,6 +17,8 @@
 	compatible = "genesi,imx51-efikamx", "fsl,imx51";
 
 	chosen {
+		/* 32 bpp on the framebuffer, the default of the driver is 16 */
+		bootargs = "imxdrm.legacyfb_depth=32";
 		stdout-path = "serial0:115200n8";
 	};
 
