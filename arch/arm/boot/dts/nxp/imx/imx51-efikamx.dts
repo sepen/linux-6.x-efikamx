@@ -11,6 +11,7 @@
 
 /dts-v1/;
 #include "imx51.dtsi"
+#include <dt-bindings/sound/fsl-imx-audmux.h>
 
 / {
 	model = "Genesi Efika MX (Smarttop)";
@@ -25,6 +26,21 @@
 	memory@90000000 {
 		device_type = "memory";
 		reg = <0x90000000 0x20000000>;
+	};
+
+	/* always running, see the hog in gpio1 */
+	clk_audio: clock-audio {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <12288000>;
+	};
+
+	amplifier: audio-amplifier {
+		compatible = "simple-audio-amplifier";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_amplifier>;
+		enable-gpios = <&gpio2 17 GPIO_ACTIVE_HIGH>;
+		sound-name-prefix = "Amplifier";
 	};
 
 	display0: disp0 {
@@ -117,6 +133,23 @@
 		gpios = <&gpio1 4 GPIO_ACTIVE_LOW>;
 	};
 
+	/* VDIG and VVIDEO of the PMIC, as the boot loader sets them */
+	reg_vdig: regulator-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "vdig";
+		regulator-min-microvolt = <1650000>;
+		regulator-max-microvolt = <1650000>;
+		regulator-always-on;
+	};
+
+	reg_vvideo: regulator-vvideo {
+		compatible = "regulator-fixed";
+		regulator-name = "vvideo";
+		regulator-min-microvolt = <2775000>;
+		regulator-max-microvolt = <2775000>;
+		regulator-always-on;
+	};
+
 	/* releases the reset of the USB hub on the board */
 	reg_usb_hub: regulator-usb-hub {
 		compatible = "regulator-fixed";
@@ -129,11 +162,73 @@
 		enable-active-high;
 	};
 
+	sound {
+		compatible = "simple-audio-card";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_hp_detect>;
+		simple-audio-card,name = "sgtl5000-audio";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&sound_codec>;
+		simple-audio-card,frame-master = <&sound_codec>;
+		simple-audio-card,hp-det-gpios = <&gpio3 8 GPIO_ACTIVE_HIGH>;
+		simple-audio-card,aux-devs = <&amplifier>;
+		simple-audio-card,widgets =
+			"Headphone", "Headphones",
+			"Speaker", "Speaker",
+			"Microphone", "Microphone",
+			"Line", "Line In";
+		simple-audio-card,routing =
+			"Headphones", "HP_OUT",
+			"Amplifier INL", "LINE_OUT",
+			"Amplifier INR", "LINE_OUT",
+			"Speaker", "Amplifier OUTL",
+			"Speaker", "Amplifier OUTR",
+			"MIC_IN", "Microphone",
+			"LINE_IN", "Line In";
+		simple-audio-card,pin-switches = "Speaker";
+
+		simple-audio-card,cpu {
+			sound-dai = <&ssi2>;
+		};
+
+		sound_codec: simple-audio-card,codec {
+			sound-dai = <&sgtl5000>;
+			clocks = <&clk_audio>;
+		};
+	};
+
 	usbh1phy: usbphy1 {
 		compatible = "usb-nop-xceiv";
 		pinctrl-names = "default";
 		pinctrl-0 = <&pinctrl_usbh1phy>;
 		#phy-cells = <0>;
+	};
+};
+
+/* the codec is on port 3 and drives the clocks of SSI2, on port 2 */
+&audmux {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_audmux>;
+	status = "okay";
+
+	mux-ssi2 {
+		fsl,audmux-port = <1>;
+		fsl,port-config = <
+			(IMX_AUDMUX_V2_PTCR_SYN |
+			 IMX_AUDMUX_V2_PTCR_TFSEL(2) |
+			 IMX_AUDMUX_V2_PTCR_TCSEL(2) |
+			 IMX_AUDMUX_V2_PTCR_TFSDIR |
+			 IMX_AUDMUX_V2_PTCR_TCLKDIR)
+			IMX_AUDMUX_V2_PDCR_RXDSEL(2)
+		>;
+	};
+
+	mux-aud3 {
+		fsl,audmux-port = <2>;
+		fsl,port-config = <
+			IMX_AUDMUX_V2_PTCR_SYN
+			IMX_AUDMUX_V2_PDCR_RXDSEL(1)
+		>;
 	};
 };
 
@@ -165,6 +260,19 @@
 	cd-gpios = <&gpio1 0 GPIO_ACTIVE_LOW>;
 	wp-gpios = <&gpio1 1 GPIO_ACTIVE_HIGH>;
 	status = "okay";
+};
+
+&gpio1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pinctrl_audio_clock>;
+
+	/* the codec does not answer on the I2C bus without its clock */
+	audio-clock-hog {
+		gpio-hog;
+		gpios = <9 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "audio-clock#";
+	};
 };
 
 /* The WLAN module is on the USB hub, but these lines turn it on. */
@@ -213,6 +321,16 @@
 	clock-frequency = <100000>;
 	status = "okay";
 
+	sgtl5000: codec@a {
+		compatible = "fsl,sgtl5000";
+		reg = <0x0a>;
+		#sound-dai-cells = <0>;
+		clocks = <&clk_audio>;
+		VDDA-supply = <&reg_vdig>;
+		VDDD-supply = <&reg_vdig>;
+		VDDIO-supply = <&reg_vvideo>;
+	};
+
 	hdmi@39 {
 		compatible = "sil,sii9022";
 		pinctrl-names = "default";
@@ -253,6 +371,10 @@
 	status = "okay";
 };
 
+&ssi2 {
+	status = "okay";
+};
+
 &uart1 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_uart1>;
@@ -280,6 +402,27 @@
 };
 
 &iomuxc {
+	pinctrl_amplifier: amplifiergrp {
+		fsl,pins = <
+			MX51_PAD_EIM_A23__GPIO2_17		0x85
+		>;
+	};
+
+	pinctrl_audio_clock: audioclockgrp {
+		fsl,pins = <
+			MX51_PAD_GPIO1_9__GPIO1_9		0x80000000
+		>;
+	};
+
+	pinctrl_audmux: audmuxgrp {
+		fsl,pins = <
+			MX51_PAD_AUD3_BB_TXD__AUD3_TXD		0x80000000
+			MX51_PAD_AUD3_BB_RXD__AUD3_RXD		0x80000000
+			MX51_PAD_AUD3_BB_CK__AUD3_TXC		0x80000000
+			MX51_PAD_AUD3_BB_FS__AUD3_TXFS		0x80000000
+		>;
+	};
+
 	pinctrl_ecspi1: ecspi1grp {
 		fsl,pins = <
 			MX51_PAD_CSPI1_MISO__ECSPI1_MISO	0x185
@@ -320,6 +463,12 @@
 	pinctrl_hdmi_enable: hdmienablegrp {
 		fsl,pins = <
 			MX51_PAD_DI1_D1_CS__GPIO3_4		0x85
+		>;
+	};
+
+	pinctrl_hp_detect: hpdetectgrp {
+		fsl,pins = <
+			MX51_PAD_DISPB2_SER_RS__GPIO3_8		0xe0
 		>;
 	};
 
