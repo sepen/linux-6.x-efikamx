@@ -535,6 +535,13 @@ int ipu_di_adjust_videomode(struct ipu_di *di, struct videomode *mode)
 }
 EXPORT_SYMBOL_GPL(ipu_di_adjust_videomode);
 
+/* The IPU puts out one pixel per cycle of its own clock at most */
+unsigned long ipu_di_max_pixelclock(struct ipu_di *di)
+{
+	return clk_get_rate(di->clk_ipu);
+}
+EXPORT_SYMBOL_GPL(ipu_di_max_pixelclock);
+
 static u32 ipu_di_gen_polarity(int pin)
 {
 	switch (pin) {

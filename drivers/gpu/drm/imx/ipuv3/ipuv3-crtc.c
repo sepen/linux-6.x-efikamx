@@ -203,6 +203,17 @@ static irqreturn_t ipu_irq_handler(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
+static enum drm_mode_status
+ipu_crtc_mode_valid(struct drm_crtc *crtc, const struct drm_display_mode *mode)
+{
+	struct ipu_crtc *ipu_crtc = to_ipu_crtc(crtc);
+
+	if (mode->clock > ipu_di_max_pixelclock(ipu_crtc->di) / 1000)
+		return MODE_CLOCK_HIGH;
+
+	return MODE_OK;
+}
+
 static bool ipu_crtc_mode_fixup(struct drm_crtc *crtc,
 				  const struct drm_display_mode *mode,
 				  struct drm_display_mode *adjusted_mode)
@@ -321,6 +332,7 @@ static void ipu_crtc_mode_set_nofb(struct drm_crtc *crtc)
 }
 
 static const struct drm_crtc_helper_funcs ipu_helper_funcs = {
+	.mode_valid = ipu_crtc_mode_valid,
 	.mode_fixup = ipu_crtc_mode_fixup,
 	.mode_set_nofb = ipu_crtc_mode_set_nofb,
 	.atomic_check = ipu_crtc_atomic_check,
