@@ -218,8 +218,7 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&pinctrl_sii9022>;
 		reg = <0x39>;
-		interrupt-parent = <&gpio3>;
-		interrupts = <6 IRQ_TYPE_LEVEL_LOW>;
+		/* the interrupt line (GPIO3_6) never goes inactive: poll instead */
 		reset-gpios = <&gpio3 5 GPIO_ACTIVE_HIGH>;
 
 		ports {
